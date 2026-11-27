@@ -37,7 +37,12 @@ struct LivePowerFlowApp: App {
         } else if model.isExternalConnected {
             return "powerplug.fill"
         } else {
-            return "battery.75percent"
+            let p = model.batteryPercent
+            if p >= 90 { return "battery.100" }
+            if p >= 75 { return "battery.75" }
+            if p >= 50 { return "battery.50" }
+            if p >= 25 { return "battery.25" }
+            return "battery.0"
         }
     }
     
@@ -45,6 +50,8 @@ struct LivePowerFlowApp: App {
         let watts: Double
         if model.isExternalConnected && model.adapterWatts > 0 {
             watts = model.adapterWatts
+        } else if !model.isExternalConnected && abs(model.batteryWatts) > 0.1 {
+            watts = abs(model.batteryWatts)
         } else {
             watts = model.systemWatts
         }

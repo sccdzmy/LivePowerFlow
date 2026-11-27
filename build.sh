@@ -46,14 +46,18 @@ if [ -f "Resources/AppIcon.icns" ]; then
 fi
 
 echo "⚡️ 正在编译 Swift 源代码..."
+SWIFT_SOURCES=()
+while IFS= read -r -d '' file; do
+    SWIFT_SOURCES+=("$file")
+done < <(find Sources -name "*.swift" -print0 | sort -z)
+
 swiftc -parse-as-library \
     -module-cache-path /tmp/clang-cache \
     -O \
-    Sources/PowerModel.swift \
-    Sources/LiquidGlassStyle.swift \
-    Sources/SankeyView.swift \
-    Sources/PowerFlowPopoverView.swift \
-    Sources/LivePowerFlowApp.swift \
+    "${SWIFT_SOURCES[@]}" \
     -o "$MACOS_DIR/$APP_NAME"
+
+echo "🔏 正在执行 Ad-Hoc 代码签名..."
+codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "✅ 构建成功: $APP_BUNDLE"

@@ -30,10 +30,6 @@ struct LivePowerFlowSankey: View {
     // 动态捕获的所有卡片绝对坐标
     @State private var nodeFrames: [String: CGRect] = [:]
     
-    // 鼠标悬停状态
-    @State private var hoveredRibbon: String? = nil
-    @State private var copiedRibbon: String? = nil
-    
     private var isDark: Bool { colorScheme == .dark }
     
     // 自适应深色/浅色文字与图标高对比度色彩 (深色模式纯净白，浅色模式碳黑)
@@ -171,7 +167,7 @@ struct LivePowerFlowSankey: View {
                 .shadow(color: Color.black.opacity(isDark ? 0.20 : 0.04), radius: 3, y: 1.5)
                 .recordSankeyFrame(id: "source")
                 .pointingHand()
-                .help(model.adapterRatedWatts > 0 ? "电源适配器实时输入: \(String(format: "%.1fW", model.adapterWatts))\n(充电器握手额定规格: \(Int(model.adapterRatedWatts))W PD)" : "电源适配器实时输入: \(String(format: "%.1fW", model.adapterWatts))")
+                .help(adapterTooltipText)
             } else {
                 // 纯电池放电: 显示当前电池电量对应的电池图标，精准体现电池输出
                 let bg = isDark ? Color(red: 0.58, green: 0.35, blue: 0.16).opacity(0.80) : amberTint.opacity(0.70)
@@ -210,6 +206,25 @@ struct LivePowerFlowSankey: View {
     
     private var laptopInternalWatts: Double {
         model.systemWatts
+    }
+
+    private var adapterTooltipText: String {
+        var lines = ["电源适配器实时输入: \(String(format: "%.1fW", model.adapterWatts))"]
+        if model.adapterVoltage > 1.0 && model.adapterCurrent > 0.02 {
+            lines.append("实时直流输入: \(String(format: "%.2fV · %.2fA", model.adapterVoltage, model.adapterCurrent))")
+        }
+        if model.adapterRatedWatts > 0 {
+            lines.append("PD 协商规格: \(Int(model.adapterRatedWatts))W")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private var usbTooltipText: String {
+        let base = "USB-C 外部反向供电: \(String(format: "%.2fW", model.subsystem.usbOutWatts))"
+        if model.subsystem.usbOutVoltage > 0.5 && model.subsystem.usbOutCurrent > 0.05 {
+            return "\(base)\n(\(String(format: "%.2fV · %.2fA", model.subsystem.usbOutVoltage, model.subsystem.usbOutCurrent)) · Type-C Port Controller 实时硬件采样，非电脑自身能耗)"
+        }
+        return "\(base)\n(检测到 \(model.subsystem.attachedUsbPorts) 个外接设备正在受电，由电源/电池输出给外部设备，非电脑自身能耗)"
     }
     
     private var distributionColumn: some View {
@@ -287,7 +302,7 @@ struct LivePowerFlowSankey: View {
                 .frame(width: 56, height: (model.isExternalConnected && model.isCharging) ? 36 : 42)
                 .recordSankeyFrame(id: "usb_out")
                 .pointingHand()
-                .help("USB-C 外部反向供电: \(String(format: "%.2fW", model.subsystem.usbOutWatts))\n(检测到 \(model.subsystem.attachedUsbPorts) 个外接设备正在受电，由电源/电池输出给外部设备，非电脑自身能耗)")
+                .help(usbTooltipText)
             }
         }
     }
@@ -306,7 +321,7 @@ struct LivePowerFlowSankey: View {
                     watts: model.subsystem.displayWatts,
                     icon: "display",
                     color: displayColor,
-                    tooltip: "显示器物理总功耗: \(String(format: "%.2f W", model.subsystem.displayWatts))\n(来自 AppleARMBacklight 硬件寄存器: 亮度 \(model.subsystem.brightnessPercent)% · 流明 \(Int(model.subsystem.brightnessNits)) nits · T-CON 面板基准 0.65W + LED 背光 \(String(format: "%.2fW", max(0.0, model.subsystem.displayWatts - 0.65))))"
+                    tooltip: "显示器物理总功耗: \(String(format: "%.2f W", model.subsystem.displayWatts))\n(来自 AppleARMBacklight 硬件寄存器: 亮度 \(model.subsystem.brightnessPercent)% · 流明 \(Int(model.subsystem.brightnessNits))/\(Int(model.subsystem.displayMaxNits)) nits · 驱动电流 \(model.subsystem.brightnessMicroAmps)µA · T-CON 面板基准 0.45W + LED 背光 \(String(format: "%.2fW", max(0.0, model.subsystem.displayWatts - 0.45))))"
                 )
             }
             
@@ -554,9 +569,9 @@ struct LivePowerFlowSankey: View {
             } else if !model.isExternalConnected {
                 // 纯电池放电模式: 电池(橙) -> 电脑硬件(紫) (及 USB外供)
                 if hasUsb, let usbRect = usbRect {
-                    let totalPwr = max(0.5, model.systemWatts)
+                    let lapW = max(0.2, model.systemWatts)
                     let usbW = model.subsystem.usbOutWatts
-                    let lapW = max(0.2, totalPwr - usbW)
+                    let totalPwr = max(0.5, lapW + usbW)
                     let lapRatio = max(0.25, min(0.75, lapW / totalPwr))
                     
                     let srcH = srcFlatBottom - srcFlatTop
